@@ -10,6 +10,7 @@
 - German translation and the Ember theme: [corgan2222](https://github.com/corgan2222). The German names come from the German game, as listed by [gta6-text-lang](https://github.com/psviethoa/gta6-text-lang).
 - Brazilian Portuguese translation: Leandro Moreira ([TioMalandro](https://github.com/TioMalandrex)). The Brazilian Portuguese names come from the Brazilian Portuguese game, as listed by [gta6-text-lang](https://github.com/psviethoa/gta6-text-lang).
 - Trophy names: the game's own. What to do for each is in our own words, with help from player guides.
+- How to find the game's script functions in a new version, by the hashes in its code: [XS-GTA6-PS5](https://github.com/XyraL/XS-GTA6-PS5) (MIT License, Copyright (c) 2026 James St-Pierre). That system software 14 moves the game and can lock its code: [Leonida Enhanced Edition](https://github.com/lowbit/leonida-enhanced-edition).
 - Runs on VISE and its UI kit.
 
 Everything else was read from the game's own map data. No game files are included.

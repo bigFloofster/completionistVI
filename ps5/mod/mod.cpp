@@ -202,7 +202,7 @@ static int l_call(lua_State *L) {
     }
     if (s[0] != '-' || s[1] != '>') luaL_error(L, "bad signature %s", sig);
     s += 2;
-    game_call(fn->rva, args, slot, result);
+    game_call(fn->rva[shared.version], args, slot, result);
     int out = 0, r = 0;
     while (word(s, w)) {
         float f[3];

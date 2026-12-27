@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // A stand-in for the game, to run the PS5 mod on a PC. usage: sim <script of buttons> <out file>
 // Built with -DWHOLE it plays the whole console instead: code at the game's real addresses and a ps5debug, so that the
-// real loader can put the real PS5 image into it. usage: whole <script of buttons> <out file> <loader> [version|menu|dead|first|after|first-update|after-update|first-full|again|update|slow|retry|left|nomem|full|leaves]
+// real loader can put the real PS5 image into it. usage: whole <script of buttons> <out file> <loader> [version|menu|dead|first|after|first-update|after-update|first-full|again|update|slow|retry|left|nomem|full|locked|far|leaves]
+// NEWER: the game is 01.003.001 instead of 01.002.001. GAME_AT: where it is.
 // The script: lines "<frame> <control name>" = that control is held during that frame. Every drawn piece goes to the out file.
 #include "mod.h"
 #include <math.h>
@@ -20,6 +21,8 @@ extern "C" void mod_tick();
 struct call { const uint64_t *args; uint64_t *result; int32_t count; };
 static uint32_t frame;
 static FILE *out;
+static const int newer = getenv("NEWER") ? 1 : 0;
+static const version &V = VERSIONS[newer];
 static std::map<uint64_t, std::string> names;
 static std::map<uint32_t, std::set<uint32_t>> held;
 static std::map<std::string, int> calls;
@@ -91,8 +94,8 @@ extern "C" int32_t scePadReadState(int32_t h, void *d) {
 }
 static uint32_t read_files(const char *buttons, const char *pieces) {
     FILE *t = fopen(getenv("NATIVES"), "r");
-    char a[200], b[40], d[40];
-    while (fgets(a, sizeof a, t)) if (a[0] != '#') { char n[200]; sscanf(a, "%199s %39s %39s", n, b, d); names[strtoul(d, 0, 16)] = n; }
+    char a[200], b[40], d[2][40];
+    while (fgets(a, sizeof a, t)) if (a[0] != '#') { char n[200]; sscanf(a, "%199s %39s %39s %39s", n, b, d[0], d[1]); names[strtoul(d[newer], 0, 16)] = n; }
     fclose(t);
     uint32_t last = 0, at;
     t = fopen(buttons, "r");
@@ -128,6 +131,7 @@ int main(int argc, char **argv) {
     FILE *f = fopen("load.bin", "rb");
     fseek(f, 0, SEEK_END); shared.load_size = ftell(f); rewind(f);
     shared.pad_user = (uint64_t)sceUserServiceGetInitialUser; shared.pad_handle = (uint64_t)scePadGetHandle; shared.pad_read = (uint64_t)scePadReadState;
+    shared.version = newer;
     mod_tick(); // asks for memory, as in the game; then this does the loader's part
     if (fread((void *)shared.load, 1, shared.load_size, f) != shared.load_size) return 3;
     fclose(f);
@@ -162,10 +166,11 @@ int main(int argc, char **argv) {
 #include <signal.h>
 #include <ucontext.h>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <atomic>
-static const uint64_t GAME = 0x400000;
+static const uint64_t GAME = strtoull(getenv("GAME_AT"), 0, 16);
 static std::atomic<int> writes;
 static std::map<void *, uint64_t> given; // the game's own memory
 static pthread_mutex_t given_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -193,7 +198,7 @@ static void handler(void *c, uint32_t rva) {
 static void plain(void *c, uint32_t rva) { run_native(rva, c); }
 static void put_native(uint32_t rva, bool locks) {
     uint8_t b[32] = {0x57}, *p = b + 1;
-    if (locks) { *p++ = 0xe8; int32_t r = 0x1050 - (int32_t)(rva + 6); memcpy(p, &r, 4); p += 4; }
+    if (locks) { *p++ = 0xe8; int32_t r = V.lock - (int32_t)(rva + 6); memcpy(p, &r, 4); p += 4; }
     *p++ = 0x5f; *p++ = 0xbe; memcpy(p, &rva, 4); p += 4;
     *p++ = 0x48; *p++ = 0xb8;
     void *f = locks ? (void *)handler : (void *)plain;
@@ -220,10 +225,18 @@ static void serve_one(int s) {
             continue;
         }
         if (h[1] == 0xBDAA0002 || h[1] == 0xBDAA0003) check_range(at, n);
-        if (h[1] == 0xBDAA0002) { wr(s, &OK, 4); wr(s, (void *)at, n); }
+        if (h[1] == 0xBDAA0002) { // zeros for what it cannot read
+            std::vector<char> t(n); iovec to = {t.data(), n}, from = {(void *)at, n};
+            if (strcmp(mode, "locked")) process_vm_readv(getpid(), &to, 1, &from, 1, 0);
+            wr(s, &OK, 4); wr(s, t.data(), n);
+        }
         else if (h[1] == 0xBDAA0003) { char *t = (char *)malloc(n); wr(s, &OK, 4); rd(s, t, n); memcpy((void *)at, t, n); free(t); writes++; wr(s, &OK, 4); }
         else if (h[1] == 0xBDAA0008) { const uint32_t NO = 0xF0000001u; wr(s, &NO, 4); } // as seen on the console, though the room was fine
         else if (h[1] == 0xBDAA000C) { munmap((void *)at, n); wr(s, &OK, 4); }
+        else if (h[1] == 0xBDAA000E) { // room near a place; far: it does not care
+            puts("GAME GIVES ROOM NEAR IT");
+            void *p = mmap(strcmp(mode, "far") ? (void *)at : 0, n, 7, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); wr(s, &OK, 4); wr(s, &p, 8);
+        }
         else if (h[1] == 0xBDAA000B) { if (!strcmp(mode, "left")) { puts("BAD: asks again"); _exit(5); } memcpy(&n, b + 4, 4); if (n > 0x40000) { puts("BAD: asks for too much"); _exit(5); } void *p = mmap(0, n, 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); wr(s, &OK, 4); wr(s, &p, 8); }
     }
     close(s);
@@ -243,13 +256,13 @@ __attribute__((force_align_arg_pointer)) static void leonida_menu() {
     leonida_ticks++;
 }
 static void leonida() {
-    uint64_t site = GAME + 0x06c7c1d1; int32_t rel;
+    uint64_t site = GAME + V.player_ped_id + 1; int32_t rel;
     auto to = [&](uint64_t at) { memcpy(&rel, (void *)(at + 1), 4); return at + 5 + (int64_t)rel; };
     if (*(uint8_t *)site == 0xe9 && *(uint8_t *)to(site) == 0xe8) { site = to(site); puts("LEONIDA CHAINS"); }
-    if (*(uint8_t *)site != 0xe8 || to(site) != GAME + 0x1050) { puts("LEONIDA IS BLOCKED"); return; }
+    if (*(uint8_t *)site != 0xe8 || to(site) != GAME + V.lock) { puts("LEONIDA IS BLOCKED"); return; }
     uint8_t *t = (uint8_t *)mmap(0, 0x4000, 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
     const uint8_t code[9] = {0x57, 0xff, 0x15, 0x39, 0, 0, 0, 0x5f, 0xe9};
-    memcpy(t, code, 9); rel = (int32_t)(GAME + 0x1050 - (uint64_t)(t + 13)); memcpy(t + 9, &rel, 4);
+    memcpy(t, code, 9); rel = (int32_t)(GAME + V.lock - (uint64_t)(t + 13)); memcpy(t + 9, &rel, 4);
     void *f = (void *)leonida_menu; memcpy(t + 0x40, &f, 8);
     rel = (int32_t)((uint64_t)t - (site + 5)); enter(); memcpy((void *)(site + 1), &rel, 4); leave();
     puts("LEONIDA IS IN"); fflush(stdout);
@@ -261,7 +274,7 @@ static void *script(void *) {
         if (!strcmp(mode, "dead")) continue;
         uint64_t a[4] = {0}, r[4] = {0};
         call c = {a, r, 0};
-        ((void (*)(void *))(GAME + 0x06c7c1d0))(&c);
+        ((void (*)(void *))(GAME + V.player_ped_id))(&c);
         if (r[0] != 7 || r[1] != 9) { puts("PLAYER BROKEN"); _exit(4); }
     }
     return nullptr;
@@ -292,8 +305,8 @@ static char *new_texture(uint64_t name, const uint16_t *d, uint32_t heap, uint64
     return t;
 }
 static void next_frame() { // what the game does with the list of pictures
-    uint32_t &which = *(uint32_t *)(GAME + 0x0e6b6fe8);
-    char *l = (char *)(GAME + 0x0c342ee0 + which * 0x7d08);
+    uint32_t &which = *(uint32_t *)(GAME + V.which);
+    char *l = (char *)(GAME + V.pictures + which * 0x7d08);
     uint32_t n = *(uint32_t *)(l + 0x7d00);
     for (uint32_t i = 0; i < n; i++) {
         char *e = l + i * 0x50; float f[4], turn, uv[4]; uint64_t tex; uint32_t rgba, none;
@@ -302,7 +315,7 @@ static void next_frame() { // what the game does with the list of pictures
         fprintf(out, "%u %g %g %g %g %g %u %g %g %g %g\n", frame, (f[0] + f[2]) / 2, (f[1] + f[3]) / 2, f[2] - f[0], f[3] - f[1], turn, rgba, uv[0], uv[1], uv[2], uv[3]);
     }
     which ^= 1;
-    *(uint32_t *)(GAME + 0x0c342ee0 + which * 0x7d08 + 0x7d00) = 0;
+    *(uint32_t *)(GAME + V.pictures + which * 0x7d08 + 0x7d00) = 0;
     frame++;
 }
 
@@ -324,31 +337,30 @@ int main(int argc, char **argv) {
     sigaction(SIGSEGV, &sa, 0); sigaction(SIGILL, &sa, 0); sigaction(SIGBUS, &sa, 0); sigaction(SIGTRAP, &sa, 0);
     if (argc > 4) mode = argv[4];
     uint32_t last = read_files(argv[1], argv[2]);
-    pages(GAME + 0x1000, 0x1000);
+    pages(GAME + V.lock - 0x50, 0x200);
     for (int i = 0; i < 2; i++) {
         uint8_t b[12] = {0x48, 0xb8}; void *f = i ? (void *)enter : (void *)leave;
         memcpy(b + 2, &f, 8); b[10] = 0xff; b[11] = 0xe0;
-        memcpy((void *)(GAME + 0x1000 + i * 0x50), b, 12);
-        if (i) memcpy((void *)(GAME + 0x1150), b, 12); // where another menu would be
+        memcpy((void *)(GAME + V.lock - 0x50 + i * 0x50), b, 12);
+        if (i) memcpy((void *)(GAME + V.lock + 0x100), b, 12); // where another menu would be
     }
-    pages(GAME + 0x0c342e00, 0x10000 + 0xe0); pages(GAME + 0x0e6b6f00, 0x200); pages(GAME + 0x0a96cc40, 4);
-    pages(GAME + 0x01bcbcd0, 64); pages(GAME + 0x0e7911c0, 8);
+    pages(GAME + V.pictures, 2 * 0x7d08); pages(GAME + V.order, 4); pages(GAME + V.which, 4); pages(GAME + V.blend, 4);
+    pages(GAME + V.same[1].at, 64); pages(GAME + V.memory, 8);
     static struct { void *f; char rest[0x18]; } memory;
     static void *f[3] = {(void *)take_memory, nullptr, (void *)give_memory};
     memory.f = f; ((char *)&memory)[0x18] = 1; // as on the console
-    *(void **)(GAME + 0x0e7911c0) = &memory;
+    *(void **)(GAME + V.memory) = &memory;
     {
         uint8_t b[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x48, 0x48, 0x8d, 0x65, 0xd8,
                        0x5b, 0x41, 0x5c, 0x41, 0x5d, 0x41, 0x5e, 0x41, 0x5f, 0x5d, 0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};
-        void *f = (void *)new_texture; memcpy(b + 33, &f, 8); memcpy((void *)(GAME + 0x01bcbcd0), b, sizeof b);
-        const uint8_t q[] = {0x48, 0x63, 0x0d, 0x4f, 0x79, 0xb3, 0x07, 0x48, 0x8d, 0x1d, 0x40, 0x38, 0x7c, 0x05};
-        pages(GAME + 0x06b7f692, 14); memcpy((void *)(GAME + 0x06b7f692), q, 14);
+        void *f = (void *)new_texture; memcpy(b + 33, &f, 8); memcpy((void *)(GAME + V.same[1].at), b, sizeof b);
+        pages(GAME + V.same[0].at, 14); memcpy((void *)(GAME + V.same[0].at), V.same[0].code, 14);
     }
     for (auto &n : names) pages(GAME + n.first, 64);
     for (auto &n : names) put_native(n.first, n.second != "MISC::GET_FRAME_COUNT");
     if (!strcmp(mode, "left") && mmap((void *)0x10000, 0x40000, 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED) { perror("left"); return 9; }
-    if (!strcmp(mode, "version")) *(uint8_t *)(GAME + 0x06cbd830 + 1) = 0x90;
-    if (!strcmp(mode, "menu")) *(int32_t *)(GAME + 0x06c7c1d0 + 2) += 0x100;
+    if (!strcmp(mode, "version")) *(uint8_t *)(GAME + V.checked[0] + 1) = 0x90;
+    if (!strcmp(mode, "menu")) *(int32_t *)(GAME + V.player_ped_id + 2) += 0x100;
     // Where the game's own library functions are
     FILE *t = fopen("imports", "w");
     for (char *s = strtok(strdup(getenv("IMPORTS")), " "); s; s = strtok(nullptr, " "))
@@ -372,10 +384,10 @@ int main(int argc, char **argv) {
             second = run(strcmp(mode, "update") ? argv[3] : "./host_other");
         }
         if (!strcmp(mode, "slow") && second && frame == last / 2 + atoi(getenv("LATE"))) { puts("THE FIRST LOADER WAKES UP"); fflush(stdout); kill(first, SIGCONT); }
-        if ((!strcmp(mode, "version") || !strcmp(mode, "menu") || !strcmp(mode, "full") || !strcmp(mode, "first-full") || !strcmp(mode, "nomem")) && waitpid(first, &how, WNOHANG) == first) break;
+        if ((!strcmp(mode, "version") || !strcmp(mode, "menu") || !strcmp(mode, "full") || !strcmp(mode, "first-full") || !strcmp(mode, "nomem") || !strcmp(mode, "locked") || !strcmp(mode, "far")) && waitpid(first, &how, WNOHANG) == first) break;
     }
     sleep(1);
-    bool hooked = *(int32_t *)(GAME + 0x06c7c1d0 + 2) != 0x1050 - (0x06c7c1d0 + 6);
+    bool hooked = *(int32_t *)(GAME + V.player_ped_id + 2) != (int32_t)(V.lock - (V.player_ped_id + 6));
     if (leonida_ticks) { int n = leonida_ticks; usleep(500000); printf("LEONIDA %s\n", leonida_ticks > n ? "STILL RUNS" : "STOPPED"); }
     if (second) { int w = waitpid(first, &how, WNOHANG); printf("the first loader %s\n", w == first ? "left" : "IS STILL THERE"); }
     over = true;

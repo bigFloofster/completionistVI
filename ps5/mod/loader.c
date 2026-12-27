@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // CompletionistVI for PS5. Puts the mod into the running game through ps5debug and stays, to keep its log and its saved ticks.
-// For PPSA38500 01.002.001 only: it checks the game's code first and writes nothing if that differs.
+// Only for the versions of the game in versions.h: it checks the game's code first and writes nothing if that differs.
 // Started again while the mod runs: the old one is stopped and this one takes its place.
 #include <sys/time.h>
 #include <errno.h>
@@ -19,11 +19,13 @@
 #include <time.h>
 #include <unistd.h>
 #include "shared.h"
+#include "versions.h"
 
 #ifdef HOST_TEST
 #define DIR "data"
 #define PORT 7440
 static int find_game(void) { return getppid(); }
+static uint64_t find_base(void) { return strtoull(getenv("GAME_AT"), 0, 16); }
 static void notify(const char *s) { printf("NOTIFY: %s\n", s); fflush(stdout); }
 static uint64_t import(const char *name) {
     char n[64]; // written by the fake game: see sim.cpp
@@ -50,6 +52,7 @@ static void notify(const char *s) {
     sceKernelSendNotificationRequest(0, &n, sizeof n, 0);
 }
 static int find_game(void) {
+    static const char *const titles[] = {"PPSA38500", "PPSA01547", "PPSA29660"}; // the same game
     int q[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0}, pid = -1;
     long most = -1;
     size_t n = 0;
@@ -65,7 +68,8 @@ static int find_game(void) {
                 _Alignas(8) char app[0x100] = {0};
                 sceKernelGetAppInfo(p->ki_pid, app);
                 for (int i = 0; i < 0x60; i++)
-                    if (!memcmp(app + i, "PPSA38500", 9) && (long)p->ki_rssize > most) { pid = p->ki_pid; most = p->ki_rssize; }
+                    for (int k = 0; k < 3; k++)
+                        if (!memcmp(app + i, titles[k], 9) && (long)p->ki_rssize > most) { pid = p->ki_pid; most = p->ki_rssize; }
             }
             at += p->ki_structsize;
         }
@@ -73,6 +77,10 @@ static int find_game(void) {
     return pid;
 }
 static int pid;
+static uint64_t find_base(void) { // 0x400000, but from system software 14.00 on somewhere else at each start
+    uint32_t h;
+    return kernel_dynlib_handle(pid, "eboot.bin", &h) ? 0 : kernel_dynlib_mapbase_addr(pid, h);
+}
 static uint64_t import(const char *name) {
     static const char *const libs[] = {"libSceLibcInternal.sprx", "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", "libScePad.sprx", "libSceUserService.sprx"};
     for (int i = 0; i < 6; i++) {
@@ -84,15 +92,10 @@ static uint64_t import(const char *name) {
 }
 #endif
 
-// Game addresses (PPSA38500 01.002.001)
-#define GAME 0x400000ull
-#define LOCK (GAME + 0x1050)
-#define PLAYER_PED_ID (GAME + 0x06c7c1d0)
-static const uint32_t CHECKED[] = {0x06cbd830, 0x06b7f5f0, 0x06d165a0, 0x06d14060, 0x06c315f0};
-static const struct { uint32_t at; uint8_t n, code[16]; } SAME[] = {
-    {0x06b7f692, 14, {0x48, 0x63, 0x0d, 0x4f, 0x79, 0xb3, 0x07, 0x48, 0x8d, 0x1d, 0x40, 0x38, 0x7c, 0x05}}, // where pictures go
-    {0x01bcbcd0, 16, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec}}, // new texture
-};
+static uint64_t game; // where it is
+static uint32_t version; // which one, in VERSIONS
+#define LOCK (game + VERSIONS[version].lock)
+#define PLAYER_PED_ID (game + VERSIONS[version].player_ped_id)
 
 #define IMAGE_ROOM 0x40000u // the game gives little more than this (VI-Patch takes as much)
 
@@ -174,6 +177,8 @@ static bool release(uint64_t at, uint32_t n) {
     struct range r = {pid, at, n};
     return !at || (ask(0xBDAA000Cu, &r, sizeof r) && ok());
 }
+static bool reaches(uint64_t from, uint64_t to) { return (int64_t)(to - from) == (int32_t)(to - from); } // a call or a jump does
+static bool near_game(uint64_t at, uint32_t n) { return reaches(LOCK, at + n) && reaches(PLAYER_PED_ID + 0x40, at); }
 // The game's memory map. With `at`: is all of it there, and may it be read, written and run? Without: an empty area of
 // this size that an earlier start left below the game (nothing else of the game is there).
 static uint64_t in_map(uint64_t at, uint32_t n) {
@@ -184,7 +189,7 @@ static uint64_t in_map(uint64_t at, uint32_t n) {
     uint64_t found = 0;
     for (uint32_t i = 0; i < count && !found; i++) {
         if ((m[i].mode & 7) != 7) continue;
-        if (at ? m[i].from <= at && m[i].to >= at + n : m[i].to <= GAME && m[i].to - m[i].from == n) found = at ? at : m[i].from;
+        if (at ? m[i].from <= at && m[i].to >= at + n : m[i].to <= game && m[i].to - m[i].from == n && near_game(m[i].from, n)) found = at ? at : m[i].from;
     }
     free(m);
     if (found && !at) {
@@ -196,12 +201,11 @@ static uint64_t in_map(uint64_t at, uint32_t n) {
     }
     return found;
 }
-static uint64_t reserve(uint32_t n) {
+static uint64_t room_at(uint64_t hint, uint32_t n) { // 0: wherever the game has some
     struct room r = {pid, n};
+    struct range h = {pid, hint, n};
     struct guard g = {{pid, 0, n}, 7};
-    uint64_t left = in_map(0, n);
-    if (left) { say("using the room that an earlier start left"); return left; }
-    if (!ask(0xBDAA000Bu, &r, sizeof r)) return 0;
+    if (!(hint ? ask(0xBDAA000Eu, &h, sizeof h) : ask(0xBDAA000Bu, &r, sizeof r))) return 0;
     if (!ok()) { // some versions send an address after a refusal too
         char rest[8];
         usleep(100000);
@@ -214,6 +218,16 @@ static uint64_t reserve(uint32_t n) {
     if (in_map(g.r.at, n)) return g.r.at;
     say("the room at 0x%llx cannot be used", (unsigned long long)g.r.at);
     release(g.r.at, n);
+    return 0;
+}
+static uint64_t reserve(uint32_t n) {
+    uint64_t at = in_map(0, n);
+    if (at) { say("using the room that an earlier start left"); return at; }
+    if (!(at = room_at(0, n)) || near_game(at, n)) return at;
+    say("the room at 0x%llx is too far away", (unsigned long long)at);
+    release(at, n);
+    if (!(at = room_at(game - 0x1000000, n)) || near_game(at, n)) return at;
+    release(at, n);
     return 0;
 }
 
@@ -382,6 +396,17 @@ static int quiet(int why, const char *text) { // while waiting, some faults are 
     return FAILED;
 }
 
+static bool is_version(uint32_t v) {
+    version = v;
+    for (int i = 0; i < 5; i++)
+        if (!lock_call(game + VERSIONS[v].checked[i], LOCK, 0x80)) return false;
+    for (int i = 0; i < 2; i++) {
+        uint8_t b[16];
+        if (!get(game + VERSIONS[v].same[i].at, b, VERSIONS[v].same[i].n) || memcmp(b, VERSIONS[v].same[i].code, VERSIONS[v].same[i].n)) return false;
+    }
+    return true;
+}
+
 static int session(void) {
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     s = socket(AF_INET, SOCK_STREAM, 0);
@@ -391,13 +416,15 @@ static int session(void) {
     struct timeval patience = {15, 0};
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
 
-    for (unsigned i = 0; i < sizeof CHECKED / sizeof *CHECKED; i++)
-        if (!lock_call(GAME + CHECKED[i], LOCK, 0x80)) return quiet(NOT_YET, "this game version is not supported. It needs 01.002.001.");
-
-    for (unsigned i = 0; i < sizeof SAME / sizeof *SAME; i++) {
-        uint8_t b[16];
-        if (!get(GAME + SAME[i].at, b, SAME[i].n) || memcmp(b, SAME[i].code, SAME[i].n))
-            return quiet(NOT_YET, "this game version is not supported. It needs 01.002.001.");
+    if (!(game = find_base())) return quiet(NOT_YET, "could not find where the game is.");
+    uint32_t v = 0;
+    while (v < VERSIONS_N && !is_version(v)) v++;
+    if (v == VERSIONS_N) {
+        static const uint8_t none[0x100];
+        uint8_t b[0x100];
+        if (get(game + 0x1000, b, sizeof b) && !memcmp(b, none, sizeof b)) // the code begins there; zeros: ps5debug cannot read it
+            return quiet(NOT_YET, "the game's code cannot be read. System software 14.00 and later can lock it in copies from the PS Store.");
+        return quiet(NOT_YET, "this game version is not supported. It needs 01.002.001 or 01.003.001.");
     }
 
     // Is ours already in? Then stop it and use its room again.
@@ -425,15 +452,14 @@ static int session(void) {
         if ((to = goes_to(at, 0)) && leonida(to)) { site = at; next = to; }
     if (!site) return stop("another menu is using the game. Restart the game and load only this.");
     if (next != LOCK) say("LeonidaLoader is there too: sharing the game with it");
-    say("the game: %d, the version is right", pid);
+    say("the game: %d at 0x%llx, version %s", pid, (unsigned long long)game, VERSIONS[version].name);
 
     if (!ours) {
         memset(&p, 0, sizeof p);
         p.pid = pid;
         if (!(p.image = reserve(IMAGE_ROOM))) return stop("the game has no memory left for it.");
         entry = p.image + h.entry;
-        int64_t far = (int64_t)entry - (int64_t)(site + 5);
-        if (far != (int32_t)far) { release(p.image, IMAGE_ROOM); return stop("its place in the game is too far away."); }
+        if (!reaches(p.image + h.next_lock + 4, next)) { release(p.image, IMAGE_ROOM); return stop("its place in the game is too far away."); }
     }
 
     uint8_t *m = calloc(1, h.size);
@@ -461,7 +487,8 @@ static int session(void) {
     memcpy(m + h.back, &back, 8);
     struct shared *sh = (void *)(m + h.shared);
     if (sh->magic != SHARED_MAGIC) return stop("the mod is damaged.");
-    sh->base = GAME;
+    sh->base = game;
+    sh->version = version;
     sh->owner = me = ((uint32_t)time(0) << 12 ^ (uint32_t)getpid()) | 1;
     sh->load_size = mod_load_end - mod_load;
     sh->load_sum = sum_of(mod_load, sh->load_size);

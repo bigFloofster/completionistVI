@@ -26,7 +26,7 @@ enum state {
 
 struct shared {
     uint64_t magic;
-    uint64_t base;                  // where the game is (0x400000)
+    uint64_t base;                  // where the game is
     uint64_t arena;                 // save, stack, heap; stays when the mod is loaded again
     uint64_t load, load_size;       // scripts and letters
     uint64_t atlas;                 // the letter sheet, once it is there
@@ -50,6 +50,7 @@ struct shared {
     // finds another `owner` here goes away without touching anything.
     volatile uint32_t owner, left;
     uint64_t pad_user, pad_handle, pad_read; // the system's functions for the controller; 0: not there
+    uint32_t version;               // of the game, in VERSIONS (versions.h)
 };
 
 static inline uint32_t sum_of(const void *p, uint32_t n) {

@@ -95,10 +95,10 @@ out.append(f"const uint32_t sheet_at = {put(runs)}, sheet_n = {len(runs)};\n")
 (build / "load.bin").write_bytes(load)
 
 natives = [l.split() for l in (here / "natives.txt").read_text().splitlines() if l and l[0] != "#"]
-natives = [(n, int(h, 16), int(r, 16)) for n, h, r in natives]
+natives = [(n, int(h, 16), ", ".join(rvas)) for n, h, *rvas in natives]
 for what, key in (("name", lambda n: fnv(n[0])), ("hash", lambda n: n[1])):
     out.append(f"const struct native natives_by_{what}[] = {{\n" +
-               "\n".join(f"    {{{key(n):#x}ull, {n[1]:#x}ull, {n[2]:#x}}}, // {n[0]}" for n in sorted(natives, key=key)) +
+               "\n".join(f"    {{{key(n):#x}ull, {n[1]:#x}ull, {{{n[2]}}}}}, // {n[0]}" for n in sorted(natives, key=key)) +
                f"\n}};\nconst uint32_t natives_by_{what}_n = {len(natives)};\n")
 (build / "gen.cpp").write_text("\n".join(out), "utf8")
 used = set(re.findall(r'"([A-Z_0-9]+::[A-Z_0-9]+)"', "".join(v for k, v in sources.items())))

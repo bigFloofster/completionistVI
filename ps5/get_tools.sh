@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads the compiler and the PS5 payload SDK into ~/ps5dev (Linux x64, needs curl, zstd, python3).
+# Downloads the compiler and the PS5 payload SDK into ~/ps5dev (Linux x64, needs curl, git, make, zstd, python3).
 set -euo pipefail
 mkdir -p ~/ps5dev/{llvm,sdk}
 cd ~/ps5dev
@@ -14,6 +14,14 @@ zstd -dc --long=31 llvm.tar.zst | tar -x -C llvm --strip-components=1 --wildcard
 python3 -c "import zipfile; zipfile.ZipFile('sdk.zip').extractall('sdk')"
 chmod +x sdk/ps5-payload-sdk/bin/*
 rm llvm.tar.zst sdk.zip
+
+# The SDK's start code as of 2026-12-23. The one in v0.50 stops before main on system software 14.23, 14.40 and 14.42.
+# Nothing else in the SDK has changed since. The next release can replace both.
+git init -q sdk-src
+git -C sdk-src fetch -q --depth 1 https://github.com/ps5-payload-dev/sdk dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+git -C sdk-src checkout -q FETCH_HEAD
+make -s -C sdk-src/crt LLVM_CONFIG=~/ps5dev/llvm/bin/llvm-config DESTDIR=~/ps5dev/sdk/ps5-payload-sdk install
+rm -rf sdk-src
 
 # Luau: the PS5 version carries its own copy of the script engine, and its compiler runs here.
 git clone -q --depth 1 --branch 0.750 https://github.com/luau-lang/luau luau

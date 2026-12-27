@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The PS5 side: how the mod reaches the game. Addresses are for PPSA38500 01.002.001.
+// The PS5 side: how the mod reaches the game.
 #include "mod.h"
 #include "lua.h"
 #include <setjmp.h>
@@ -8,7 +8,7 @@
 #include <time.h>
 
 #define AT(type, rva) (*(type *)(shared.base + (rva)))
-static const uint32_t FRAME_COUNT = 0x06bc4a40; // MISC::GET_FRAME_COUNT
+#define GAME VERSIONS[shared.version]
 
 extern "C" void mod_tick();
 
@@ -17,7 +17,7 @@ void run_native(uint32_t rva, void *call) { ((void (*)(void *))(shared.base + rv
 bool new_frame() {
     static uint64_t seen = ~0ull;
     uint64_t now[4] = {0};
-    game_call(FRAME_COUNT, now, 0, now);
+    game_call(GAME.frame_count, now, 0, now);
     if ((uint32_t)now[0] == seen) return false;
     seen = (uint32_t)now[0];
     return true;
@@ -44,7 +44,7 @@ static_assert(sizeof(list) == 0x7d08);
 // The game's manager for memory that both the processor and the graphics chip see, as its vertex buffers use it.
 struct manager { struct { void *(*get)(manager *, uint64_t, uint64_t); void *other; void (*give)(manager *, void *); } *f; };
 // Asked directly, it says no when it has none left (null). The game's own functions stop the game then.
-static manager *memory() { return AT(manager *, 0x0e7911c0); }
+static manager *memory() { return AT(manager *, GAME.memory); }
 void *get_room(uint64_t size) {
     manager *m = memory();
     return m ? m->f->get(m, (size + 127) & ~127ull, 128) : nullptr;
@@ -75,7 +75,7 @@ bool draw_start() {
     desc d = {SHEET_W, SHEET_H, 1, 1, 0x3d, 0xff, 0, 1, {0}}; // one byte for each pixel
     pixels p = {to, all, {0}};
     static const float none[4] = {0};
-    char *t = ((make_texture *)(shared.base + 0x01bcbcd0))(0, &d, 0, &p, 8, 0, none, nullptr);
+    char *t = ((make_texture *)(shared.base + GAME.same[1].at))(0, &d, 0, &p, 8, 0, none, nullptr);
     if (!t) { say("the game did not take the letter sheet"); return false; }
     // What the graphics chip will read. The size and the order of the colours must be as expected.
     uint32_t *chip = *(uint32_t **)(*(char **)(t + 0x28) + 0x18);
@@ -92,12 +92,12 @@ bool draw_start() {
 bool draw_ready() { return shared.atlas != 0; }
 
 bool draw_piece(const struct piece *p) {
-    list &l = AT(list, 0x0c342ee0 + (AT(uint32_t, 0x0e6b6fe8) & 1) * sizeof(list));
+    list &l = AT(list, GAME.pictures + (AT(uint32_t, GAME.which) & 1) * sizeof(list));
     uint32_t n = l.count;
     if (n >= 400 || !shared.atlas) return false;
     char *e = l.e[n];
     float corners[4] = {p->x - p->w / 2, p->y - p->h / 2, p->x + p->w / 2, p->y + p->h / 2};
-    uint32_t order = AT(uint32_t, 0x0c342e20), none = ~0u, zero = 0, mode = AT(uint32_t, 0x0a96cc40) | 0x20;
+    uint32_t order = AT(uint32_t, GAME.order), none = ~0u, zero = 0, mode = AT(uint32_t, GAME.blend) | 0x20;
     uint16_t flags;
     memcpy(&flags, e + 0x38, 2);
     flags = (flags & 0xfe00) | (order == 0 ? 0x100 : 0) | 4;
