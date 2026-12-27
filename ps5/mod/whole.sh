@@ -12,7 +12,7 @@ assert d.count(a) == 1
 open("build/ps5/old.bin", "wb").write(d.replace(a, b"Could not save "))
 P
 gcc -O1 -g -DHOST_TEST -DOLD -Wall -o "$b/host_old" loader.c image.S
-export NATIVES=$here/natives.txt
+export NATIVES=$here/natives.txt GAME_AT=${GAME_AT:-400000}
 export IMPORTS=$(python3 - <<'P'
 import struct
 d = open("build/ps5/mod.bin", "rb").read()

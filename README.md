@@ -85,8 +85,8 @@ Install:
 
 You need:
 
-- A jailbroken PS5 that can load `.elf` files, with ps5debug running. Tested on system software 13.60.
-- GTA VI (PPSA38500) version 01.002.001. Other versions are refused, and nothing is changed.
+- A jailbroken PS5 that can load `.elf` files, with ps5debug running. Tested on system software 13.60 and 14.23. Made for 14.00, 14.10, 14.20, 14.22, 14.40 and 14.42 too, but not tested there. System software 14 needs ps5debug-NG 1.3.4 or later.
+- GTA VI (PPSA38500 or PPSA01547) version 01.002.001 or 01.003.001. Other versions are refused, and nothing is changed. On system software 14, a copy from the PS Store may be locked: it is refused too.
 - No other mod menu in the game, except LeonidaLoader: see below.
 
 Start:
@@ -98,7 +98,7 @@ Start:
 
 Do this again each time you start the game, or let it load by itself (below). **Update:** send the new version while the game runs and is not paused. Your ticks and settings stay on the PS5, in `/data/completionist`.
 
-**With LeonidaLoader:** both can run together. Load LeonidaLoader first, then this. Tested with v0.7; v0.5b and v0.6 share the game in the same way but have not been tested. Open one menu at a time, and do not give a Leonida hotkey R3 + Down or R3 + Up.
+**With LeonidaLoader:** both can run together. Load LeonidaLoader first, then this. Tested with v0.7; v0.5b and v0.6 share the game in the same way but have not been tested. Open one menu at a time, and do not give a Leonida hotkey R3 + Down or R3 + Up. ViceFX has worked next to it too.
 
 **Load it by itself:** add the `.elf` to your payload manager's autoload list, after ps5debug. Started before the game, it waits for GTA VI and loads each time the game starts.
 
@@ -174,7 +174,7 @@ Ticks are only added, never taken away. Trophies you ticked stay where they are:
 
 **PS5**
 
-- It has been played on one console only, so save before you load it. If it says that ps5debug stopped answering, restart the PS5.
+- It has been played on a few consoles only, so save before you load it. If it says that ps5debug stopped answering, restart the PS5.
 
 ## Report a problem
 

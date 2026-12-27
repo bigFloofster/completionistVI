@@ -4,10 +4,11 @@
 #include <stdint.h>
 extern "C" {
 #include "shared.h"
+#include "versions.h"
 }
 extern "C" struct shared shared;
 
-struct native { uint64_t key, hash; uint32_t rva; };
+struct native { uint64_t key, hash; uint32_t rva[VERSIONS_N]; };
 extern const struct native natives_by_name[], natives_by_hash[]; // sorted by key (generated)
 extern const uint32_t natives_by_name_n, natives_by_hash_n;
 struct script { const char *name; uint32_t at, size; };

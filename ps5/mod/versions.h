@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// The versions of the game that the mod runs in, and where things are in each, counted from where the game is.
+// natives.txt has the script functions, with the versions in the same order.
+#pragma once
+#include <stdint.h>
+
+enum { VERSIONS_N = 2 };
+static const struct version {
+    char name[12];
+    uint32_t lock;                                      // every script function begins by calling this
+    uint32_t player_ped_id, frame_count;                // PLAYER::PLAYER_PED_ID, MISC::GET_FRAME_COUNT
+    uint32_t pictures, which, order, blend;             // what scripts draw, see draw_piece
+    uint32_t memory;                                    // pointer to the manager, see get_room
+    uint32_t checked[5];                                // some script functions: do they call the lock?
+    struct { uint32_t at; uint8_t n, code[16]; } same[2]; // where pictures go; makes a texture
+} VERSIONS[VERSIONS_N] = {
+    {"01.002.001", 0x1050, 0x06c7c1d0, 0x06bc4a40, 0x0c342ee0, 0x0e6b6fe8, 0x0c342e20, 0x0a96cc40, 0x0e7911c0,
+     {0x06cbd830, 0x06b7f5f0, 0x06d165a0, 0x06d14060, 0x06c315f0},
+     {{0x06b7f692, 14, {0x48, 0x63, 0x0d, 0x4f, 0x79, 0xb3, 0x07, 0x48, 0x8d, 0x1d, 0x40, 0x38, 0x7c, 0x05}},
+      {0x01bcbcd0, 16, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec}}}},
+    {"01.003.001", 0x1040, 0x06b98eb0, 0x06ae65e0, 0x0c2a6a40, 0x0e5d36e8, 0x0c2a6980, 0x0a8c36b0, 0x0e6ad8e0,
+     {0x06bd83c0, 0x06aa0dd0, 0x06c30d80, 0x06c2e760, 0x06b4e460},
+     {{0x06aa0e72, 14, {0x48, 0x63, 0x0d, 0x6f, 0x28, 0xb3, 0x07, 0x48, 0x8d, 0x1d, 0xc0, 0x5b, 0x80, 0x05}},
+      {0x023ce950, 16, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec}}}},
+};

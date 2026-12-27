@@ -180,6 +180,8 @@ run nomem; want nomem "no memory left for it"; want nomem "the game's own code";
 run retry; want retry "no memory left for it"; want retry "is ready"; want retry "the mod is in"; echo "ok   retry: works after a start that failed"
 run full; want full "left for the letter sheet"; want full "it failed"; want full "the game's own code"; echo "ok   full"
 run version; want version "not supported"; want version "writes 0, the game's own code"; echo "ok   version"
+run locked; want locked "cannot be read"; want locked "writes 0, the game's own code"; echo "ok   locked"
+run leaves; want leaves "the mod is in"; echo "ok   leaves: goes on when nobody reads what it prints"
 run menu; want menu "another menu"; want menu "writes 0,"; echo "ok   menu"
 # LeonidaLoader next to it, loaded before or after ours, also when ours is replaced or cannot start.
 for m in first after first-update after-update; do
@@ -192,6 +194,20 @@ for m in first after first-update after-update; do
 done
 run first-full; want first-full "it failed"; want first-full "LEONIDA STILL RUNS"
 echo "ok   leonida: both run, whichever came first"
+# The other version of the game, where it always was and where system software 14 may put it: near the first room or too far away.
+for at in 400000 7a3c4000 21a3c4000; do
+    NEWER=1 GAME_AT=$at run newer "" "$b/all.txt"; want newer "at 0x$at, version 01.003.001"; want newer "is ready"; want newer "the mod is in"; want newer "textures 1"
+    if [ $at = 21a3c4000 ]; then want newer "too far away"; want newer "ROOM NEAR IT"; else no newer "too far away"; fi
+    python3 - "$b" <<'P'
+import sys
+def last(path):
+    rows = [l.split() for l in open(path)]
+    return [[round(float(v), 3) for v in r[1:]] for r in rows if r[0] == rows[-1][0]]
+assert last(sys.argv[1] + "/pieces.txt") == last(sys.argv[1] + "/whole-newer.txt"), "another picture than in the other version"
+P
+done
+GAME_AT=21a3c4000 run far; want far "no memory left for it"; want far "writes 0, the game's own code"
+echo "ok   newer: the same picture in the other version, wherever the game is"
 run dead; want dead "the mod is in"; no dead "is ready"; echo "ok   dead"
 if grep -aF -e "$HOME" -e "$USER" ../completionist-ps5.elf build/ps5/mod.bin > /dev/null; then echo "FAIL: names this PC"; exit 1; fi
 echo "ok   private"
