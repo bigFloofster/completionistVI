@@ -180,6 +180,7 @@ run nomem; want nomem "no memory left for it"; want nomem "the game's own code";
 run retry; want retry "no memory left for it"; want retry "is ready"; want retry "the mod is in"; echo "ok   retry: works after a start that failed"
 run full; want full "left for the letter sheet"; want full "it failed"; want full "the game's own code"; echo "ok   full"
 run version; want version "not supported"; want version "writes 0, the game's own code"; echo "ok   version"
+run leaves; want leaves "the mod is in"; echo "ok   leaves: goes on when nobody reads what it prints"
 run menu; want menu "another menu"; want menu "writes 0,"; echo "ok   menu"
 # LeonidaLoader next to it, loaded before or after ours, also when ours is replaced or cannot start.
 for m in first after first-update after-update; do

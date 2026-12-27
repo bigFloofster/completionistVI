@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A stand-in for the game, to run the PS5 mod on a PC. usage: sim <script of buttons> <out file>
 // Built with -DWHOLE it plays the whole console instead: code at the game's real addresses and a ps5debug, so that the
-// real loader can put the real PS5 image into it. usage: whole <script of buttons> <out file> <loader> [version|menu|dead|first|after|first-update|after-update|first-full|again|update|slow|retry|left|nomem|full]
+// real loader can put the real PS5 image into it. usage: whole <script of buttons> <out file> <loader> [version|menu|dead|first|after|first-update|after-update|first-full|again|update|slow|retry|left|nomem|full|leaves]
 // The script: lines "<frame> <control name>" = that control is held during that frame. Every drawn piece goes to the out file.
 #include "mod.h"
 #include <math.h>
@@ -360,7 +360,7 @@ int main(int argc, char **argv) {
     pthread_t a, b, c;
     pthread_create(&a, 0, serve, 0); pthread_create(&b, 0, script, 0); pthread_create(&c, 0, script, 0);
     usleep(200000);
-    auto run = [&](const char *what) { pid_t p = fork(); if (!p) { execl(what, what, (char *)0); _exit(3); } return p; };
+    auto run = [&](const char *what) { pid_t p = fork(); if (!p) { int gone[2]; if (!strcmp(mode, "leaves") && !pipe(gone)) { close(gone[0]); dup2(gone[1], 1); } execl(what, what, (char *)0); _exit(3); } return p; };
     pid_t first = run(!strcmp(mode, "slow") ? "./host_old" : !strcmp(mode, "renew") ? "./host_5" : argv[3]), second = 0;
     int how = 0;
     for (frame = 1; frame <= last;) {

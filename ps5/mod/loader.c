@@ -4,6 +4,7 @@
 // Started again while the mod runs: the old one is stopped and this one takes its place.
 #include <sys/time.h>
 #include <errno.h>
+#include <signal.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -519,6 +520,7 @@ static int session(void) {
 // Started while the game runs: one start in it. Started before the game (autoload): waits for the game, and again after
 // each time it closes, until another copy takes over. Only the newest waiting copy stays.
 int main(void) {
+    signal(SIGPIPE, SIG_IGN); // whoever sent this may leave: it goes on when nobody reads what it prints
     mkdir(DIR, 0777);
     remove(DIR "/log.txt");
     say("CompletionistVI for PS5");
