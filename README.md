@@ -87,7 +87,7 @@ You need:
 
 - A jailbroken PS5 that can load `.elf` files, with ps5debug running. Tested on system software 13.60 and 14.23. Made for 14.00, 14.10, 14.20, 14.22, 14.40 and 14.42 too, but not tested there. System software 14 needs ps5debug-NG 1.3.4 or later.
 - GTA VI (PPSA38500 or PPSA01547) version 01.002.001 or 01.003.001. Other versions are refused, and nothing is changed. On system software 14, a copy from the PS Store may be locked: it is refused too.
-- No other mod menu in the game, except LeonidaLoader: see below.
+- Works with other mod menus: LeonidaMenu/OpenLeonidaMenu (PPSA38500), MAP (PPSA01547), Malice (PPSA01547) have been tested
 
 Start:
 
