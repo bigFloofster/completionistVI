@@ -190,20 +190,29 @@ static void pages(uint64_t from, uint64_t n) {
 static void leave() { pthread_mutex_unlock(&lock); }
 static void enter() { pthread_mutex_lock(&lock); }
 // Each game function: push rdi; align; call lock; pop rdi; mov esi, rva; jump to handler
-static void handler(void *c, uint32_t rva) {
+static void handler(void *c, uint32_t rva, uint64_t player) {
+    if (rva == V.player_ped_id && player != 0x77 && strcmp(mode, "menu")) { puts("BAD: the game's own mov is lost"); _exit(5); }
     if (names[rva] == "GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV") puts("UNEXPECTED: the game's sprite call");
     run_native(rva, c);
     leave();
 }
 static void plain(void *c, uint32_t rva) { run_native(rva, c); }
 static void put_native(uint32_t rva, bool locks) {
-    uint8_t b[32] = {0x57}, *p = b + 1;
-    if (locks) { *p++ = 0xe8; int32_t r = V.lock - (int32_t)(rva + 6); memcpy(p, &r, 4); p += 4; }
+    bool ped = rva == V.player_ped_id; // this one with everything where the game has it
+    uint8_t b[0x68], *p = b;
+    memset(b, 0x90, sizeof b);
+    if (ped) p += 0x2a;
+    *p++ = 0x57;
+    if (locks) { *p++ = 0xe8; int32_t r = V.lock - (int32_t)(rva + (p - b) + 4); memcpy(p, &r, 4); p += 4; }
+    if (ped) { // mov +0x60, %rdi; mov %rdi, %rdx
+        const uint8_t mov[] = {0x48, 0x8b, 0x3d, 0x29, 0, 0, 0, 0x48, 0x89, 0xfa}; const uint64_t player = 0x77;
+        memcpy(p, mov, 10); p += 10; memcpy(b + 0x60, &player, 8);
+    }
     *p++ = 0x5f; *p++ = 0xbe; memcpy(p, &rva, 4); p += 4;
     *p++ = 0x48; *p++ = 0xb8;
     void *f = locks ? (void *)handler : (void *)plain;
     memcpy(p, &f, 8); p += 8; *p++ = 0xff; *p++ = 0xe0;
-    memcpy((void *)(GAME + rva), b, sizeof b);
+    memcpy((void *)(GAME + rva), b, ped ? sizeof b : p - b);
 }
 static bool rd(int s, void *p, size_t n) { for (char *b = (char *)p; n;) { ssize_t k = read(s, b, n); if (k <= 0) return false; b += k; n -= k; } return true; }
 static bool wr(int s, const void *p, size_t n) { for (const char *b = (const char *)p; n;) { ssize_t k = write(s, b, n); if (k <= 0) return false; b += k; n -= k; } return true; }
@@ -248,17 +257,16 @@ static void *serve(void *) {
     if (bind(l, (sockaddr *)&a, sizeof a) || listen(l, 4)) { perror("bind"); _exit(7); }
     for (;;) std::thread(serve_one, accept(l, 0, 0)).detach();
 }
-// LeonidaLoader as v0.5b does it: a small piece of code that calls its menu and then goes on to the lock. It takes the game's
-// own call, or the call at the start of a piece of code that the game jumps to. Anything else is "blocked".
+// LeonidaLoader (Malice up to v0.7 is the same): a small piece of code that calls its menu and then goes on to the lock.
+// It takes the game's own call only: v0.7.1 writes nowhere outside the game's code. Anything else is "blocked".
 static std::atomic<int> leonida_ticks;
 __attribute__((force_align_arg_pointer)) static void leonida_menu() {
     if (((uint64_t)__builtin_frame_address(0) & 15)) { puts("BAD STACK"); _exit(5); }
     leonida_ticks++;
 }
 static void leonida() {
-    uint64_t site = GAME + V.player_ped_id + 1; int32_t rel;
+    uint64_t site = GAME + V.player_ped_id + 0x2b; int32_t rel;
     auto to = [&](uint64_t at) { memcpy(&rel, (void *)(at + 1), 4); return at + 5 + (int64_t)rel; };
-    if (*(uint8_t *)site == 0xe9 && *(uint8_t *)to(site) == 0xe8) { site = to(site); puts("LEONIDA CHAINS"); }
     if (*(uint8_t *)site != 0xe8 || to(site) != GAME + V.lock) { puts("LEONIDA IS BLOCKED"); return; }
     uint8_t *t = (uint8_t *)mmap(0, 0x4000, 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
     const uint8_t code[9] = {0x57, 0xff, 0x15, 0x39, 0, 0, 0, 0x5f, 0xe9};
@@ -342,7 +350,6 @@ int main(int argc, char **argv) {
         uint8_t b[12] = {0x48, 0xb8}; void *f = i ? (void *)enter : (void *)leave;
         memcpy(b + 2, &f, 8); b[10] = 0xff; b[11] = 0xe0;
         memcpy((void *)(GAME + V.lock - 0x50 + i * 0x50), b, 12);
-        if (i) memcpy((void *)(GAME + V.lock + 0x100), b, 12); // where another menu would be
     }
     pages(GAME + V.pictures, 2 * 0x7d08); pages(GAME + V.order, 4); pages(GAME + V.which, 4); pages(GAME + V.blend, 4);
     pages(GAME + V.same[1].at, 64); pages(GAME + V.memory, 8);
@@ -356,11 +363,11 @@ int main(int argc, char **argv) {
         void *f = (void *)new_texture; memcpy(b + 33, &f, 8); memcpy((void *)(GAME + V.same[1].at), b, sizeof b);
         pages(GAME + V.same[0].at, 14); memcpy((void *)(GAME + V.same[0].at), V.same[0].code, 14);
     }
-    for (auto &n : names) pages(GAME + n.first, 64);
+    for (auto &n : names) pages(GAME + n.first, 0x68);
     for (auto &n : names) put_native(n.first, n.second != "MISC::GET_FRAME_COUNT");
     if (!strcmp(mode, "left") && mmap((void *)0x10000, 0x40000, 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED) { perror("left"); return 9; }
     if (!strcmp(mode, "version")) *(uint8_t *)(GAME + V.checked[0] + 1) = 0x90;
-    if (!strcmp(mode, "menu")) *(int32_t *)(GAME + V.player_ped_id + 2) += 0x100;
+    if (!strcmp(mode, "menu")) memset((void *)(GAME + V.player_ped_id + 0x30), 0x90, 7);
     // Where the game's own library functions are
     FILE *t = fopen("imports", "w");
     for (char *s = strtok(strdup(getenv("IMPORTS")), " "); s; s = strtok(nullptr, " "))
@@ -387,7 +394,7 @@ int main(int argc, char **argv) {
         if ((!strcmp(mode, "version") || !strcmp(mode, "menu") || !strcmp(mode, "full") || !strcmp(mode, "first-full") || !strcmp(mode, "nomem") || !strcmp(mode, "locked") || !strcmp(mode, "far")) && waitpid(first, &how, WNOHANG) == first) break;
     }
     sleep(1);
-    bool hooked = *(int32_t *)(GAME + V.player_ped_id + 2) != (int32_t)(V.lock - (V.player_ped_id + 6));
+    bool hooked = *(uint8_t *)(GAME + V.player_ped_id + 0x30) != 0x48;
     if (leonida_ticks) { int n = leonida_ticks; usleep(500000); printf("LEONIDA %s\n", leonida_ticks > n ? "STILL RUNS" : "STOPPED"); }
     if (second) { int w = waitpid(first, &how, WNOHANG); printf("the first loader %s\n", w == first ? "left" : "IS STILL THERE"); }
     over = true;

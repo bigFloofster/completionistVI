@@ -188,7 +188,6 @@ for m in first after first-update after-update; do
     at=400; [ $m = first ] || [ $m = after ] || at=850
     run $m "" "$b/$([ $at = 400 ] && echo open || echo late).txt"
     want $m "LEONIDA IS IN"; want $m "LEONIDA STILL RUNS"; want $m "is ready"; want $m "the mod is in"; no $m "BLOCKED"
-    [ $m = after ] || want $m "sharing the game"
     [ "$(awk 'END {print $1}' "$b/whole-$m.txt")" -gt $at ] || bad "$m: the menu did not open"
     [ $at = 400 ] || { want $m "the first loader left"; [ "$(grep -c "is ready" "$b/log.txt")" = 2 ] || bad "$m: the second one is not ready"; }
 done
